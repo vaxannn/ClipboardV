@@ -1,5 +1,16 @@
 import Foundation
 
+enum Language: String, CaseIterable, Identifiable {
+    case hy, en
+    var id: String { rawValue }
+    var title: String { self == .hy ? "Հայերեն" : "English" }
+}
+
+/// Տեքստ ընթացիկ լեզվով՝ L("հայերեն", "English")
+func L(_ hy: String, _ en: String) -> String {
+    Preferences.language == .en ? en : hy
+}
+
 /// Որքան ժամանակ պահել պատճենները
 enum Retention: Int, CaseIterable, Identifiable {
     case oneDay = 1, twoDays = 2, week = 7, month = 30, forever = 0
@@ -8,11 +19,11 @@ enum Retention: Int, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .oneDay: "1 օր"
-        case .twoDays: "2 օր"
-        case .week: "1 շաբաթ"
-        case .month: "1 ամիս"
-        case .forever: "Միշտ"
+        case .oneDay: L("1 օր", "1 day")
+        case .twoDays: L("2 օր", "2 days")
+        case .week: L("1 շաբաթ", "1 week")
+        case .month: L("1 ամիս", "1 month")
+        case .forever: L("Միշտ", "Forever")
         }
     }
 
@@ -25,12 +36,17 @@ enum Retention: Int, CaseIterable, Identifiable {
 enum Preferences {
     static let maxItemsKey = "maxItems"
     static let retentionKey = "retentionDays"
+    static let languageKey = "language"
+    static let ignoredAppsKey = "ignoredApps"
     static let maxItemsRange = 10...1000
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             maxItemsKey: 100,
             retentionKey: Retention.twoDays.rawValue,
+            languageKey: Language.hy.rawValue,
+            // Գաղտնաբառեր պահող համակարգային ծրագրեր
+            ignoredAppsKey: ["com.apple.keychainaccess", "com.apple.Passwords"],
         ])
     }
 
@@ -41,5 +57,14 @@ enum Preferences {
 
     static var retention: Retention {
         Retention(rawValue: UserDefaults.standard.integer(forKey: retentionKey)) ?? .twoDays
+    }
+
+    static var language: Language {
+        Language(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .hy
+    }
+
+    static var ignoredApps: [String] {
+        get { UserDefaults.standard.stringArray(forKey: ignoredAppsKey) ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: ignoredAppsKey) }
     }
 }

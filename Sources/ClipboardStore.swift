@@ -1,16 +1,18 @@
 import Foundation
+import Combine
 
 struct ClipItem: Codable, Identifiable, Equatable {
     let id: UUID
     let text: String
     var date: Date
+    /// Ծրագիրը, որից պատճենվել է (bundle identifier)
+    var source: String?
 }
 
 /// Պատմության պահոց՝ հիշողության մեջ, սկավառակին գրվում է ուշացումով ու ատոմար
 @MainActor
-final class ClipboardStore {
-    private(set) var items: [ClipItem] = []
-    var onChange: (() -> Void)?
+final class ClipboardStore: ObservableObject {
+    @Published private(set) var items: [ClipItem] = []
 
     /// Չափազանց մեծ տեքստերը (օր.՝ ամբողջ log ֆայլ) չենք պահում
     static let maxTextLength = 200_000
@@ -29,11 +31,11 @@ final class ClipboardStore {
         prune()
     }
 
-    func add(_ text: String) {
+    func add(_ text: String, source: String? = nil) {
         guard text.utf16.count <= Self.maxTextLength else { return }
         if let first = items.first, first.text == text { return }
         items.removeAll { $0.text == text }
-        items.insert(ClipItem(id: UUID(), text: text, date: Date()), at: 0)
+        items.insert(ClipItem(id: UUID(), text: text, date: Date(), source: source), at: 0)
         prune(notify: false)
         changed()
     }
@@ -48,7 +50,11 @@ final class ClipboardStore {
     }
 
     func remove(_ item: ClipItem) {
-        items.removeAll { $0.id == item.id }
+        remove(ids: [item.id])
+    }
+
+    func remove(ids: Set<UUID>) {
+        items.removeAll { ids.contains($0.id) }
         changed()
     }
 
@@ -59,13 +65,15 @@ final class ClipboardStore {
 
     /// Կիրառում է քանակի ու ժամկետի սահմանափակումները
     func prune(notify: Bool = true) {
-        let before = items.count
+        var kept = items
         if let cutoff = Preferences.retention.cutoff() {
-            items.removeAll { $0.date < cutoff }
+            kept.removeAll { $0.date < cutoff }
         }
         let limit = Preferences.maxItems
-        if items.count > limit { items.removeLast(items.count - limit) }
-        if notify && items.count != before { changed() }
+        if kept.count > limit { kept.removeLast(kept.count - limit) }
+        guard kept.count != items.count else { return }
+        items = kept
+        if notify { changed() }
     }
 
     func flush() {
@@ -77,7 +85,6 @@ final class ClipboardStore {
     // MARK: - Private
 
     private func changed() {
-        onChange?()
         scheduleSave()
     }
 

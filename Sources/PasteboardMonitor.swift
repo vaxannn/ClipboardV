@@ -7,7 +7,7 @@ final class PasteboardMonitor {
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount: Int
     private var timer: Timer?
-    private let onText: (String) -> Void
+    private let onText: (String, String?) -> Void
 
     /// nspasteboard.org-ի ստանդարտ նշումներ, գաղտնաբառերի մենեջերներն օգտագործում են
     private static let ignoredTypes: Set<NSPasteboard.PasteboardType> = [
@@ -17,7 +17,7 @@ final class PasteboardMonitor {
         .init("com.agilebits.onepassword"),
     ]
 
-    init(onText: @escaping (String) -> Void) {
+    init(onText: @escaping (String, String?) -> Void) {
         self.onText = onText
         lastChangeCount = pasteboard.changeCount
     }
@@ -44,8 +44,10 @@ final class PasteboardMonitor {
         lastChangeCount = count
 
         if let types = pasteboard.types, !Self.ignoredTypes.isDisjoint(with: types) { return }
+        let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        if let source, Preferences.ignoredApps.contains(source) { return }
         guard let text = pasteboard.string(forType: .string),
               !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        onText(text)
+        onText(text, source)
     }
 }

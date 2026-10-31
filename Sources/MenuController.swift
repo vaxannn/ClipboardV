@@ -8,7 +8,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     private let monitor: PasteboardMonitor
     private let openSettings: () -> Void
 
-    private static let previewLength = 60
+    private static let previewLength = 48
 
     init(store: ClipboardStore, monitor: PasteboardMonitor, openSettings: @escaping () -> Void) {
         self.store = store
@@ -24,7 +24,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
 
         if store.items.isEmpty {
-            let empty = NSMenuItem(title: "Պատմությունը դատարկ է", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L("Պատմությունը դատարկ է", "History is empty"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         } else {
@@ -34,11 +34,11 @@ final class MenuController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
-        let settings = NSMenuItem(title: "Կարգավորումներ…", action: #selector(showSettings), keyEquivalent: ",")
+        let settings = NSMenuItem(title: L("Կարգավորումներ…", "Settings…"), action: #selector(showSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
         menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Դուրս գալ Clipboard V-ից", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("Դուրս գալ Clipboard V-ից", "Quit Clipboard V"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     /// Հիմնական տարրը և նրա Option-տարբերակը (պետք է իրար հետևից լինեն)
@@ -52,7 +52,7 @@ final class MenuController: NSObject, NSMenuDelegate {
         mi.toolTip = String(item.text.prefix(1000))
 
         // Option սեղմած պահելով՝ նույն տեղում «Ջնջել»
-        let del = NSMenuItem(title: "Ջնջել՝ " + Self.preview(item.text), action: #selector(delete(_:)), keyEquivalent: key)
+        let del = NSMenuItem(title: L("Ջնջել՝ ", "Delete: ") + Self.preview(item.text), action: #selector(delete(_:)), keyEquivalent: key)
         del.keyEquivalentModifierMask = [.option]
         del.isAlternate = true
         del.target = self

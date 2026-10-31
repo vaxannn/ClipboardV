@@ -1,5 +1,4 @@
 import AppKit
-import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -7,10 +6,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let store = ClipboardStore()
     private var monitor: PasteboardMonitor!
     private var menuController: MenuController!
-    private var settingsWindow: NSWindow?
+    private var settings: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        monitor = PasteboardMonitor { [store] text in store.add(text) }
+        monitor = PasteboardMonitor { [store] text, source in store.add(text, source: source) }
         menuController = MenuController(store: store, monitor: monitor) { [weak self] in self?.showSettings() }
 
         statusItem.button?.image = menuBarIcon()
@@ -18,26 +17,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem.menu = menuController.menu
 
         monitor.start()
+
+        // Մշակման համար՝ open "Clipboard V.app" --args --settings [բաժնի համար]
+        let args = CommandLine.arguments
+        if let i = args.firstIndex(of: "--settings") {
+            showSettings(tab: args.count > i + 1 ? Int(args[i + 1]) : nil)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         store.flush()
     }
 
-    private func showSettings() {
-        if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: store)))
-            window.title = "Clipboard V — Կարգավորումներ"
-            window.styleMask = [.titled, .closable]
-            window.isReleasedWhenClosed = false
-            window.center()
-            settingsWindow = window
-        } else {
-            // Ամեն բացելիս թարմ տվյալներով
-            settingsWindow?.contentViewController = NSHostingController(rootView: SettingsView(store: store))
+    private func showSettings(tab: Int? = nil) {
+        if settings == nil {
+            settings = SettingsWindowController(store: store) { [weak self] item in
+                self?.monitor.write(item.text)
+                self?.store.promote(item)
+            }
         }
-        NSApp.activate()
-        settingsWindow?.makeKeyAndOrderFront(nil)
+        settings?.show(tab: tab)
     }
 }
 
