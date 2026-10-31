@@ -8,12 +8,16 @@ import UniformTypeIdentifiers
 
 struct GeneralSettings: View {
     @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.themeKey) private var theme = Theme.standard.rawValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
         Form {
             Picker(L("Լեզու", "Language"), selection: $language) {
                 ForEach(Language.allCases) { Text($0.title).tag($0.rawValue) }
+            }
+            Picker(L("Թեմա", "Theme"), selection: $theme) {
+                ForEach(Theme.allCases) { Text($0.title).tag($0.rawValue) }
             }
             Toggle(L("Բացել համակարգչի միացման ժամանակ", "Launch at login"), isOn: $launchAtLogin)
                 .onChange(of: launchAtLogin) { _, on in
@@ -25,6 +29,7 @@ struct GeneralSettings: View {
                 }
         }
         .formStyle(.grouped)
+        .glassAware()
         .id(language)
     }
 }
@@ -81,6 +86,7 @@ struct HistorySettings: View {
                         }
                 }
                 .onDeleteCommand { delete(selection) }
+                .glassAware()
             }
 
             Divider()
@@ -204,6 +210,7 @@ struct IgnoredAppsSettings: View {
                 .padding(.vertical, 2)
             }
             .listStyle(.bordered)
+            .glassAware()
             .onDeleteCommand(perform: removeSelected)
 
             HStack(spacing: 0) {
@@ -224,9 +231,16 @@ struct IgnoredAppsSettings: View {
         panel.allowsMultipleSelection = true
         panel.directoryURL = URL(fileURLWithPath: "/Applications")
         panel.prompt = L("Ավելացնել", "Add")
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            if let id = Bundle(url: url)?.bundleIdentifier, !apps.contains(id) { apps.append(id) }
+        let handle = { (response: NSApplication.ModalResponse) in
+            guard response == .OK else { return }
+            for url in panel.urls {
+                if let id = Bundle(url: url)?.bundleIdentifier, !apps.contains(id) { apps.append(id) }
+            }
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(panel.runModal())
         }
     }
 
@@ -291,6 +305,7 @@ struct StorageSettings: View {
             }
         }
         .formStyle(.grouped)
+        .glassAware()
         .onChange(of: historyLimit) { _, v in
             let clamped = v.clamped(to: Preferences.historyLimitRange)
             if clamped != v { historyLimit = clamped }
@@ -387,7 +402,18 @@ struct AppInfo {
     }
 }
 
+/// Ապակե թեմայում ֆորմաների ու ցուցակների անթափանց ֆոնը թաքցնում ենք, որ blur-ը երևա
+private struct GlassAware: ViewModifier {
+    @AppStorage(Preferences.themeKey) private var theme = Theme.standard.rawValue
+
+    func body(content: Content) -> some View {
+        content.scrollContentBackground(theme == Theme.glass.rawValue ? .hidden : .automatic)
+    }
+}
+
 extension View {
+    func glassAware() -> some View { modifier(GlassAware()) }
+
     func clearHistoryAlert(isPresented: Binding<Bool>, count: Int, onConfirm: @escaping () -> Void) -> some View {
         alert(L("Մաքրե՞լ ամբողջ պատմությունը", "Clear entire history?"), isPresented: isPresented) {
             Button(L("Մաքրել", "Clear"), role: .destructive, action: onConfirm)

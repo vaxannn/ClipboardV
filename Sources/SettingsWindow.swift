@@ -4,9 +4,12 @@ import SwiftUI
 /// Կարգավորումների պատուհան՝ վերևում բաժինների պատկերակներով (toolbar tabs)
 @MainActor
 final class SettingsWindowController {
-    private let window: NSWindow
+    private let window: NSPanel
     private let tabs = NSTabViewController()
     private var languageObserver: NSObjectProtocol?
+    /// Ապակե թեմայի ֆոնը՝ պատուհանի ամբողջ բովանդակության տակ
+    private let glass: NSView
+    private var appliedTheme: Theme?
 
     private struct Tab {
         let symbol: String
@@ -34,10 +37,24 @@ final class SettingsWindowController {
             tabs.addTabViewItem(item)
         }
 
-        window = NSWindow(contentViewController: tabs)
-        window.styleMask = [.titled, .closable]
+        // Non-activating panel՝ ինչպես Spotlight-ը։ macOS 14+-ը Dock-ի պատկերակ չունեցող ծրագրերին հաճախ
+        // թույլ չի տալիս ակտիվանալ, ու սովորական պատուհանը բացվում էր առանց ֆոկուսի (պետք էր երկու անգամ սեղմել)։
+        // Այս պանելը ֆոկուսն ու սեղմումները ստանում է անմիջապես՝ առանց ծրագիրն ակտիվացնելու։
+        window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
+                         styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel],
+                         backing: .buffered, defer: false)
+        window.contentViewController = tabs
         window.toolbarStyle = .preference
         window.isReleasedWhenClosed = false
+        window.hidesOnDeactivate = false
+        window.isFloatingPanel = false
+        window.becomesKeyOnlyIfNeeded = false
+        window.level = .normal
+
+        glass = Self.makeGlassBackground()
+        glass.frame = tabs.view.bounds
+        glass.autoresizingMask = [.width, .height]
+        tabs.view.addSubview(glass, positioned: .below, relativeTo: nil)
 
         let relabel = { [tabs, list, window] in
             for (item, tab) in zip(tabs.tabViewItems, list) {
@@ -47,9 +64,13 @@ final class SettingsWindowController {
             window.title = tabs.tabViewItems[tabs.selectedTabViewItemIndex].label
         }
         relabel()
+        applyTheme()
         languageObserver = NotificationCenter.default.addObserver(
-            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { relabel() }
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                relabel()
+                self?.applyTheme()
+            }
         }
         window.center()
     }
@@ -59,7 +80,44 @@ final class SettingsWindowController {
             tabs.selectedTabViewItemIndex = index
             window.title = tabs.tabViewItems[index].label
         }
+        window.orderFrontRegardless()
+        window.makeKey()
         NSApp.activate()
-        window.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Թեմա
+
+    private func applyTheme() {
+        let theme = Preferences.theme
+        guard theme != appliedTheme else { return }
+        appliedTheme = theme
+        let isGlass = theme == .glass
+        glass.isHidden = !isGlass
+        window.isOpaque = !isGlass
+        window.backgroundColor = isGlass ? .clear : .windowBackgroundColor
+        window.titlebarAppearsTransparent = isGlass
+        // Մուգ տեսք՝ որ տառերը թափանցիկ ֆոնի վրա միշտ ընթեռնելի լինեն
+        window.appearance = isGlass ? NSAppearance(named: .darkAqua) : nil
+        window.invalidateShadow()
+    }
+
+    private static func makeGlassBackground() -> NSView {
+        let tint = NSColor.black.withAlphaComponent(0.32)
+        if #available(macOS 26.0, *) {
+            let view = NSGlassEffectView()
+            view.style = .regular
+            view.tintColor = tint
+            return view
+        }
+        let blur = NSVisualEffectView()
+        blur.material = .hudWindow
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        let dim = NSView()
+        dim.wantsLayer = true
+        dim.layer?.backgroundColor = tint.cgColor
+        dim.autoresizingMask = [.width, .height]
+        blur.addSubview(dim)
+        return blur
     }
 }

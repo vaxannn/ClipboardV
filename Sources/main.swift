@@ -15,7 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor = PasteboardMonitor { [weak self] captured, source in self?.handle(captured, source: source) }
         menuController = MenuController(store: store, monitor: monitor,
                                         copy: { [weak self] in self?.copy($0) },
-                                        openSettings: { [weak self] in self?.showSettings() })
+                                        openSettings: { [weak self] in
+                                            // Մենյուն ամբողջությամբ փակվելուց հետո
+                                            DispatchQueue.main.async { self?.showSettings() }
+                                        })
         screenshots = ScreenshotWatcher { [weak self] shot in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.importScreenshot(shot) }

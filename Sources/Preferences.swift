@@ -1,5 +1,11 @@
 import Foundation
 
+enum Theme: String, CaseIterable, Identifiable {
+    case standard, glass
+    var id: String { rawValue }
+    var title: String { self == .standard ? L("Ստանդարտ", "Standard") : L("Ապակի (blur)", "Glass (blur)") }
+}
+
 enum Language: String, CaseIterable, Identifiable {
     case hy, en
     var id: String { rawValue }
@@ -38,6 +44,7 @@ enum Preferences {
     static let menuLimitKey = "menuLimit"
     static let retentionKey = "retentionDays"
     static let languageKey = "language"
+    static let themeKey = "theme"
     static let ignoredAppsKey = "ignoredApps"
     static let saveImagesKey = "saveImages"
     static let saveScreenshotsKey = "saveScreenshots"
@@ -51,6 +58,7 @@ enum Preferences {
             menuLimitKey: 100,
             retentionKey: Retention.twoDays.rawValue,
             languageKey: Language.hy.rawValue,
+            themeKey: Theme.standard.rawValue,
             saveImagesKey: true,
             saveScreenshotsKey: true,
             doubleCopyKey: true,
@@ -75,6 +83,10 @@ enum Preferences {
     static var saveImages: Bool { UserDefaults.standard.bool(forKey: saveImagesKey) }
     static var saveScreenshots: Bool { UserDefaults.standard.bool(forKey: saveScreenshotsKey) }
     static var doubleCopy: Bool { UserDefaults.standard.bool(forKey: doubleCopyKey) }
+
+    static var theme: Theme {
+        Theme(rawValue: UserDefaults.standard.string(forKey: themeKey) ?? "") ?? .standard
+    }
 
     static var language: Language {
         Language(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .hy
