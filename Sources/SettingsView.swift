@@ -6,6 +6,7 @@ struct SettingsView: View {
     @AppStorage(Preferences.retentionKey) private var retentionDays = Retention.twoDays.rawValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var count: Int
+    @State private var confirmClear = false
 
     let store: ClipboardStore
 
@@ -50,15 +51,21 @@ struct SettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Մաքրել", role: .destructive) {
-                        store.clear()
-                        count = 0
-                    }
-                    .disabled(count == 0)
+                    Button("Մաքրել պատմությունը", role: .destructive) { confirmClear = true }
+                        .disabled(count == 0)
                 }
             }
         }
         .formStyle(.grouped)
+        .alert("Մաքրե՞լ ամբողջ պատմությունը", isPresented: $confirmClear) {
+            Button("Մաքրել", role: .destructive) {
+                store.clear()
+                count = 0
+            }
+            Button("Չեղարկել", role: .cancel) {}
+        } message: {
+            Text("Բոլոր \(count) պատճենները կջնջվեն։ Այս գործողությունը հետ բերել հնարավոր չէ։")
+        }
         .frame(width: 460)
         .fixedSize()
         .onChange(of: maxItems) { _, v in

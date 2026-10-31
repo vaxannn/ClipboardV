@@ -16,6 +16,7 @@ if [[ "$1" == "install" ]]; then
     pkill -x ClipboardV 2>/dev/null || true
     rm -rf "/Applications/$APP"
     mv "$APP" /Applications/
+    sleep 0.5
     open "/Applications/$APP"
     echo "Installed to /Applications"
 fi
