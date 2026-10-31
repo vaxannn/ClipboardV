@@ -54,8 +54,7 @@ enum Preferences {
             saveImagesKey: true,
             saveScreenshotsKey: true,
             doubleCopyKey: true,
-            // Գաղտնաբառեր պահող համակարգային ծրագրեր
-            ignoredAppsKey: ["com.apple.keychainaccess", "com.apple.Passwords"],
+            ignoredAppsKey: [String](),
         ])
     }
 

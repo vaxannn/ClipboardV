@@ -11,6 +11,8 @@ final class ClipboardStore: ObservableObject {
 
     private let fileURL: URL
     let imagesDir: URL
+    /// Մանրապատկերները թաքնված ենթաթղթապանակում են, որ Finder-ում չխանգարեն
+    private let thumbsDir: URL
     private let thumbnails = NSCache<NSString, NSImage>()
     private let ioQueue = DispatchQueue(label: "ClipboardV.io", qos: .utility)
     private var pendingSave: DispatchWorkItem?
@@ -22,8 +24,10 @@ final class ClipboardStore: ObservableObject {
                                                  attributes: [.posixPermissions: 0o700])
         fileURL = dir.appendingPathComponent("history.json")
         imagesDir = dir.appendingPathComponent("images", isDirectory: true)
-        try? FileManager.default.createDirectory(at: imagesDir, withIntermediateDirectories: true,
+        thumbsDir = imagesDir.appendingPathComponent(".thumbs", isDirectory: true)
+        try? FileManager.default.createDirectory(at: thumbsDir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
+        Self.migrateThumbnails(from: imagesDir, to: thumbsDir)
         load()
         prune()
         removeOrphanFiles()
@@ -42,13 +46,15 @@ final class ClipboardStore: ObservableObject {
     func addImage(_ raw: Data, source: String?, name: String? = nil, completion: ((Bool) -> Void)? = nil) {
         guard Preferences.saveImages else { completion?(false); return }
         let dir = imagesDir
+        let thumbs = thumbsDir
         ioQueue.async {
             guard let p = ImageProcessing.prepare(raw) else {
                 DispatchQueue.main.async { completion?(false) }
                 return
             }
-            let fileID = UUID().uuidString
-            let file = "\(fileID).\(p.ext)"
+            // Կարդացվող անուն՝ «CleanShot 2026-10-31 at 22.30.12 4F2A9C1E.png»
+            let base = "\(Self.safeFileName(name ?? "Image")) \(UUID().uuidString.prefix(8))"
+            let file = "\(base).\(p.ext)"
             let url = dir.appendingPathComponent(file)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -74,7 +80,7 @@ final class ClipboardStore: ObservableObject {
                             try p.data.write(to: url, options: .atomic)
                             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
                             if let thumb = ImageProcessing.thumbnail(of: url) {
-                                try? thumb.write(to: dir.appendingPathComponent("\(fileID).thumb.png"))
+                                try? thumb.write(to: thumbs.appendingPathComponent("\(base).png"))
                             }
                         } catch {
                             DispatchQueue.main.async { completion?(false) }
@@ -97,11 +103,29 @@ final class ClipboardStore: ObservableObject {
 
     func imageURL(_ info: ImageInfo) -> URL { imagesDir.appendingPathComponent(info.file) }
 
+    private func thumbURL(_ file: String) -> URL {
+        thumbsDir.appendingPathComponent((file as NSString).deletingPathExtension + ".png")
+    }
+
+    private static func safeFileName(_ name: String) -> String {
+        let cleaned = name.components(separatedBy: CharacterSet(charactersIn: "/:\\")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((cleaned.isEmpty ? "Image" : cleaned).prefix(80))
+    }
+
+    /// Նախկին տարբերակը մանրապատկերները պահում էր «X.thumb.png» անունով նույն թղթապանակում
+    private static func migrateThumbnails(from dir: URL, to thumbs: URL) {
+        let fm = FileManager.default
+        for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where f.hasSuffix(".thumb.png") {
+            let target = thumbs.appendingPathComponent(String(f.dropLast(".thumb.png".count)) + ".png")
+            try? fm.moveItem(at: dir.appendingPathComponent(f), to: target)
+        }
+    }
+
     func thumbnail(for info: ImageInfo) -> NSImage? {
         let key = info.file as NSString
         if let cached = thumbnails.object(forKey: key) { return cached }
-        let base = (info.file as NSString).deletingPathExtension
-        guard let img = NSImage(contentsOf: imagesDir.appendingPathComponent("\(base).thumb.png")) else { return nil }
+        guard let img = NSImage(contentsOf: thumbURL(info.file)) else { return nil }
         thumbnails.setObject(img, forKey: key)
         return img
     }
@@ -157,25 +181,26 @@ final class ClipboardStore: ObservableObject {
     private func deleteFiles(_ removed: [ClipItem]) {
         let files = removed.compactMap(\.image?.file)
         guard !files.isEmpty else { return }
-        let dir = imagesDir
+        let urls = files.flatMap { [imagesDir.appendingPathComponent($0), thumbURL($0)] }
         for f in files { thumbnails.removeObject(forKey: f as NSString) }
         ioQueue.async {
-            for f in files {
-                let base = (f as NSString).deletingPathExtension
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(base).thumb.png"))
-            }
+            for url in urls { try? FileManager.default.removeItem(at: url) }
         }
     }
 
     /// Ֆայլեր, որոնց այլևս ոչ մի տարր չի հղվում (օր.՝ ծրագիրը փակվել է պահելու պահին)
     private func removeOrphanFiles() {
-        let keep = Set(items.compactMap { $0.image.map { ($0.file as NSString).deletingPathExtension } })
-        let dir = imagesDir
+        let files = items.compactMap(\.image?.file)
+        let keep = Set(files)
+        let keepThumbs = Set(files.map { ($0 as NSString).deletingPathExtension + ".png" })
+        let dir = imagesDir, thumbs = thumbsDir
         ioQueue.async {
-            let files = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
-            for f in files where !keep.contains(f.components(separatedBy: ".")[0]) {
-                try? FileManager.default.removeItem(at: dir.appendingPathComponent(f))
+            let fm = FileManager.default
+            for f in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? [] where !f.hasPrefix(".") && !keep.contains(f) {
+                try? fm.removeItem(at: dir.appendingPathComponent(f))
+            }
+            for f in (try? fm.contentsOfDirectory(atPath: thumbs.path)) ?? [] where !keepThumbs.contains(f) {
+                try? fm.removeItem(at: thumbs.appendingPathComponent(f))
             }
         }
     }

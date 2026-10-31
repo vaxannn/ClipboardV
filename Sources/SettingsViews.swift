@@ -70,6 +70,11 @@ struct HistorySettings: View {
                     HistoryRow(item: item, store: store, copy: { copy(item) }, delete: { delete([item.id]) })
                         .contextMenu {
                             Button(L("Պատճենել", "Copy")) { copy(item) }
+                            if let info = item.image {
+                                Button(L("Ցույց տալ Finder-ում", "Show in Finder")) {
+                                    NSWorkspace.shared.activateFileViewerSelecting([store.imageURL(info)])
+                                }
+                            }
                             Button(L("Ջնջել", "Delete"), role: .destructive) {
                                 delete(selection.contains(item.id) ? selection : [item.id])
                             }
