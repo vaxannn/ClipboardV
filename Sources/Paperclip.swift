@@ -20,6 +20,11 @@ func paperclipPath() -> NSBezierPath {
 func menuBarIcon() -> NSImage {
     let img = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { _ in
         let p = paperclipPath()
+        // Մի քիչ լայն՝ բարձրությունը նույնն է
+        var widen = AffineTransform(translationByX: 9, byY: 0)
+        widen.scale(x: 1.05, y: 1)
+        widen.translate(x: -9, y: 0)
+        p.transform(using: widen)
         p.lineWidth = 1.15
         NSColor.black.setStroke()
         p.stroke()
