@@ -36,6 +36,7 @@
 | `Sources/MenuController.swift` | Ցուցակը, կառուցվում է միայն բացելիս |
 | `Sources/SettingsView.swift` | Կարգավորումներ (SwiftUI) |
 | `Sources/Preferences.swift` | UserDefaults բանալիներ ու լռելյայն արժեքներ |
+| `Sources/Paperclip.swift` | Սկրեպի ձևը (մենյու բար ու պատկերակ) |
 
 ## Build
 
@@ -44,6 +45,6 @@
 ./build.sh install   # կառուցում ու դնում է /Applications-ում
 ```
 
-Պատկերակ՝ `swift tools/make_icon.swift && iconutil -c icns AppIcon.iconset -o AppIcon.icns && rm -rf AppIcon.iconset`
+Պատկերակ՝ `xcrun swiftc Sources/Paperclip.swift tools/icon/main.swift -o /tmp/cvicon && /tmp/cvicon && iconutil -c icns AppIcon.iconset -o AppIcon.icns && rm -rf AppIcon.iconset`
 
 Պահանջներ՝ macOS 14+, Xcode Command Line Tools։

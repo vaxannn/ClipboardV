@@ -13,9 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor = PasteboardMonitor { [store] text in store.add(text) }
         menuController = MenuController(store: store, monitor: monitor) { [weak self] in self?.showSettings() }
 
-        let image = NSImage(systemSymbolName: "paperclip", accessibilityDescription: "Clipboard V")
-        image?.isTemplate = true
-        statusItem.button?.image = image
+        statusItem.button?.image = menuBarIcon()
+        statusItem.button?.setAccessibilityLabel("Clipboard V")
         statusItem.menu = menuController.menu
 
         monitor.start()
