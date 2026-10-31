@@ -101,23 +101,22 @@ final class SettingsWindowController {
         window.invalidateShadow()
     }
 
+    /// Ապակե ֆոն. ուժեղ blur (HUD նյութ) + մուգ շերտ։
+    /// Liquid Glass-ի (NSGlassEffectView) փոխարեն, քանի որ այն ֆոկուսը կորցնելիս ինքն իրեն բացացնում է
+    /// ու blur-ի ուժգնությունը չի կարգավորվում։ Այստեղ state = .active, այսինքն տեսքը միշտ նույնն է։
     private static func makeGlassBackground() -> NSView {
-        let tint = NSColor.black.withAlphaComponent(0.32)
-        if #available(macOS 26.0, *) {
-            let view = NSGlassEffectView()
-            view.style = .regular
-            view.tintColor = tint
-            return view
-        }
         let blur = NSVisualEffectView()
         blur.material = .hudWindow
         blur.blendingMode = .behindWindow
         blur.state = .active
         let dim = NSView()
         dim.wantsLayer = true
-        dim.layer?.backgroundColor = tint.cgColor
+        dim.layer?.backgroundColor = NSColor.black.withAlphaComponent(glassDim).cgColor
         dim.autoresizingMask = [.width, .height]
         blur.addSubview(dim)
         return blur
     }
+
+    private static let glassDim: CGFloat = 0.25
+
 }
