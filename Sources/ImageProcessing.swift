@@ -1,0 +1,63 @@
+import AppKit
+import CryptoKit
+import ImageIO
+import UniformTypeIdentifiers
+
+/// Նկարների մշակում՝ աշխատում է ֆոնային հերթում, հիմնական thread-ը չի բեռնում
+enum ImageProcessing {
+    /// Սրանից մեծ նկարները չենք պահում
+    static let maxBytes = 10 * 1024 * 1024
+    static let thumbnailPixels = 160
+
+    struct Prepared {
+        let data: Data
+        let ext: String
+        let width: Int
+        let height: Int
+        let hash: String
+    }
+
+    /// PNG-ն ու JPEG-ը պահում ենք ինչպես կան, մնացածը (TIFF, HEIC…) դարձնում ենք PNG
+    static func prepare(_ raw: Data) -> Prepared? {
+        guard let src = CGImageSourceCreateWithData(raw as CFData, nil),
+              let type = CGImageSourceGetType(src) as String?,
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+
+        var data = raw
+        var ext = "png"
+        if type == UTType.jpeg.identifier {
+            ext = "jpg"
+        } else if type != UTType.png.identifier {
+            guard let cg = CGImageSourceCreateImageAtIndex(src, 0, nil),
+                  let png = encodePNG(cg) else { return nil }
+            data = png
+        }
+        guard data.count <= maxBytes else { return nil }
+        let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        return Prepared(data: data, ext: ext, width: w, height: h, hash: hash)
+    }
+
+    static func thumbnail(of url: URL) -> Data? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbnailPixels,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+        ]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        return encodePNG(cg)
+    }
+
+    static func isImageFile(_ url: URL) -> Bool {
+        UTType(filenameExtension: url.pathExtension)?.conforms(to: .image) ?? false
+    }
+
+    private static func encodePNG(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, nil)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
+    }
+}

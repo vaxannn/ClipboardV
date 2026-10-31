@@ -4,10 +4,21 @@ import AppKit
 /// Ստուգումը մեկ ամբողջ թվի համեմատություն է, ու տայմերը tolerance ունի, որ համակարգը խմբավորի արթնացումները։
 @MainActor
 final class PasteboardMonitor {
+    enum Captured {
+        case text(String)
+        case image(Data)
+        /// Finder-ում արագ երկու անգամ ⌘C նույն ֆայլերի վրա
+        case doubleCopiedFiles([URL])
+    }
+
     private let pasteboard = NSPasteboard.general
     private var lastChangeCount: Int
     private var timer: Timer?
-    private let onText: (String, String?) -> Void
+    private let onCapture: (Captured, String?) -> Void
+    private var lastFileCopy: (urls: [URL], time: Date)?
+
+    private static let finder = "com.apple.finder"
+    private static let doubleCopyWindow: TimeInterval = 1.0
 
     /// nspasteboard.org-ի ստանդարտ նշումներ, գաղտնաբառերի մենեջերներն օգտագործում են
     private static let ignoredTypes: Set<NSPasteboard.PasteboardType> = [
@@ -17,37 +28,81 @@ final class PasteboardMonitor {
         .init("com.agilebits.onepassword"),
     ]
 
-    init(onText: @escaping (String, String?) -> Void) {
-        self.onText = onText
+    init(onCapture: @escaping (Captured, String?) -> Void) {
+        self.onCapture = onCapture
         lastChangeCount = pasteboard.changeCount
     }
 
     func start() {
-        let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+        // 0.25վ՝ որ կրկնակի ⌘C-ի երկու սեղմումը սովորաբար առանձին տեսնենք
+        let t = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
-        t.tolerance = 0.25
+        t.tolerance = 0.1
         RunLoop.main.add(t, forMode: .common)
         timer = t
     }
 
-    /// Մեր իսկ գրածը նորից չբռնելու համար
+    // MARK: - Գրել (մեր գրածը նորից չենք բռնում)
+
     func write(_ text: String) {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         lastChangeCount = pasteboard.changeCount
     }
 
+    /// Նկարը դնում ենք մի քանի ձևաչափով, որ ցանկացած ծրագրում տեղադրվի (Telegram, Slack, Finder…)
+    func writeImage(at url: URL) {
+        guard let data = try? Data(contentsOf: url) else { return }
+        let item = NSPasteboardItem()
+        item.setData(data, forType: url.pathExtension == "jpg" ? .init("public.jpeg") : .png)
+        if let tiff = NSImage(data: data)?.tiffRepresentation { item.setData(tiff, forType: .tiff) }
+        item.setString(url.absoluteString, forType: .fileURL)
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+        lastChangeCount = pasteboard.changeCount
+    }
+
+    // MARK: - Ստուգում
+
     private func poll() {
         let count = pasteboard.changeCount
         guard count != lastChangeCount else { return }
+        let delta = count - lastChangeCount
         lastChangeCount = count
 
-        if let types = pasteboard.types, !Self.ignoredTypes.isDisjoint(with: types) { return }
+        let types = pasteboard.types ?? []
+        if !Self.ignoredTypes.isDisjoint(with: types) { return }
         let source = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         if let source, Preferences.ignoredApps.contains(source) { return }
-        guard let text = pasteboard.string(forType: .string),
-              !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        onText(text, source)
+
+        let hasImage = types.contains(.png) || types.contains(.tiff)
+        let files = (pasteboard.readObjects(forClasses: [NSURL.self],
+                                            options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+
+        // Finder-ի ֆայլերը (կամ ֆայլի հղում առանց նկարի) չենք պահում, բացի կրկնակի ⌘C-ից
+        if !files.isEmpty && (source == Self.finder || !hasImage) {
+            handleFileCopy(files, delta: delta, source: source)
+            return
+        }
+        lastFileCopy = nil
+
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            onCapture(.text(text), source)
+        } else if hasImage, let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
+            onCapture(.image(data), source)
+        }
+    }
+
+    private func handleFileCopy(_ urls: [URL], delta: Int, source: String?) {
+        let now = Date()
+        let repeated = lastFileCopy.map { $0.urls == urls && now.timeIntervalSince($0.time) < Self.doubleCopyWindow } ?? false
+        // delta ≥ 2՝ երկու ⌘C-ն էլ մեկ ստուգման ընթացքում են եղել
+        let isDouble = repeated || (delta >= 2 && source == Self.finder)
+        lastFileCopy = isDouble ? nil : (urls, now)
+        if isDouble && Preferences.doubleCopy {
+            onCapture(.doubleCopiedFiles(urls), source)
+        }
     }
 }

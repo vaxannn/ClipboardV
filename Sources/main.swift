@@ -7,10 +7,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var monitor: PasteboardMonitor!
     private var menuController: MenuController!
     private var settings: SettingsWindowController?
+    private var screenshots: ScreenshotWatcher!
+    private var watchingScreenshots = Preferences.saveScreenshots
+    private var settingsObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        monitor = PasteboardMonitor { [store] text, source in store.add(text, source: source) }
-        menuController = MenuController(store: store, monitor: monitor) { [weak self] in self?.showSettings() }
+        monitor = PasteboardMonitor { [weak self] captured, source in self?.handle(captured, source: source) }
+        menuController = MenuController(store: store, monitor: monitor,
+                                        copy: { [weak self] in self?.copy($0) },
+                                        openSettings: { [weak self] in self?.showSettings() })
+        screenshots = ScreenshotWatcher { [weak self] shot in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.importScreenshot(shot) }
+            }
+        }
+        if Preferences.saveScreenshots { screenshots.start() }
+        settingsObserver = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.syncScreenshotWatcher() }
+        }
 
         statusItem.button?.image = menuBarIcon()
         statusItem.button?.setAccessibilityLabel("Clipboard V")
@@ -29,12 +44,83 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.flush()
     }
 
+    // MARK: - Պատճենվածի մշակում
+
+    private func handle(_ captured: PasteboardMonitor.Captured, source: String?) {
+        switch captured {
+        case .text(let text):
+            store.add(text, source: source)
+        case .image(let data):
+            store.addImage(data, source: source)
+        case .doubleCopiedFiles(let urls):
+            let images = urls.filter(ImageProcessing.isImageFile)
+            guard !images.isEmpty else { return }
+            for url in images {
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    guard let data = try? Data(contentsOf: url), data.count <= ImageProcessing.maxBytes else { return }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            self?.store.addImage(data, source: source) { ok in if ok { self?.flashIcon() } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func importScreenshot(_ shot: ScreenshotWatcher.Shot) {
+        guard Preferences.saveScreenshots else { return }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            guard let data = try? Data(contentsOf: shot.url) else { return }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.store.addImage(data, source: shot.source) }
+            }
+        }
+    }
+
+    private func syncScreenshotWatcher() {
+        let on = Preferences.saveScreenshots
+        guard on != watchingScreenshots else { return }
+        watchingScreenshots = on
+        on ? screenshots.start() : screenshots.stop()
+    }
+
+    private func copy(_ item: ClipItem) {
+        if let info = item.image {
+            monitor.writeImage(at: store.imageURL(info))
+        } else {
+            monitor.write(item.text)
+        }
+        store.promote(item)
+    }
+
+    /// Սկրեպը երկու անգամ թարթում է՝ «պահվեց»
+    private func flashIcon() {
+        guard let button = statusItem.button else { return }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.15
+            button.animator().alphaValue = 0.2
+        }, completionHandler: {
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.15
+                button.animator().alphaValue = 1
+            }, completionHandler: {
+                NSAnimationContext.runAnimationGroup({ ctx in
+                    ctx.duration = 0.15
+                    button.animator().alphaValue = 0.2
+                }, completionHandler: {
+                    NSAnimationContext.runAnimationGroup { ctx in
+                        ctx.duration = 0.2
+                        button.animator().alphaValue = 1
+                    }
+                })
+            })
+        })
+    }
+
     private func showSettings(tab: Int? = nil) {
         if settings == nil {
-            settings = SettingsWindowController(store: store) { [weak self] item in
-                self?.monitor.write(item.text)
-                self?.store.promote(item)
-            }
+            settings = SettingsWindowController(store: store) { [weak self] item in self?.copy(item) }
         }
         settings?.show(tab: tab)
     }

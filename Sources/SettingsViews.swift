@@ -41,7 +41,7 @@ struct HistorySettings: View {
     @State private var confirmClear = false
 
     private var filtered: [ClipItem] {
-        query.isEmpty ? store.items : store.items.filter { $0.text.localizedCaseInsensitiveContains(query) }
+        query.isEmpty ? store.items : store.items.filter { !$0.isImage && $0.text.localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
@@ -67,7 +67,7 @@ struct HistorySettings: View {
                     .frame(maxHeight: .infinity)
             } else {
                 List(filtered, selection: $selection) { item in
-                    HistoryRow(item: item, copy: { copy(item) }, delete: { delete([item.id]) })
+                    HistoryRow(item: item, store: store, copy: { copy(item) }, delete: { delete([item.id]) })
                         .contextMenu {
                             Button(L("Պատճենել", "Copy")) { copy(item) }
                             Button(L("Ջնջել", "Delete"), role: .destructive) {
@@ -109,6 +109,7 @@ struct HistorySettings: View {
 
 private struct HistoryRow: View {
     let item: ClipItem
+    let store: ClipboardStore
     let copy: () -> Void
     let delete: () -> Void
     @State private var hovering = false
@@ -121,10 +122,28 @@ private struct HistoryRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
+            if let info = item.image {
+                Group {
+                    if let thumb = store.thumbnail(for: info) {
+                        Image(nsImage: thumb).resizable().aspectRatio(contentMode: .fit)
+                    } else {
+                        Image(systemName: "photo").foregroundStyle(.secondary)
+                    }
+                }
+                .frame(width: 72, height: 48)
+                .background(.quaternary.opacity(0.4))
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .onTapGesture(count: 2) { NSWorkspace.shared.open(store.imageURL(info)) }
+                .help(L("Կրկնակի սեղմիր՝ բացելու համար", "Double-click to open"))
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text(item.text.trimmingCharacters(in: .whitespacesAndNewlines))
-                    .lineLimit(3)
-                    .textSelection(.enabled)
+                if item.isImage {
+                    Text(MenuController.title(for: item))
+                } else {
+                    Text(item.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                        .lineLimit(3)
+                        .textSelection(.enabled)
+                }
                 HStack(spacing: 6) {
                     if let app = AppInfo(bundleID: item.source) {
                         Image(nsImage: app.icon).resizable().frame(width: 14, height: 14)
@@ -220,10 +239,41 @@ struct StorageSettings: View {
     @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
     @AppStorage(Preferences.maxItemsKey) private var maxItems = 100
     @AppStorage(Preferences.retentionKey) private var retentionDays = Retention.twoDays.rawValue
+    @AppStorage(Preferences.saveImagesKey) private var saveImages = true
+    @AppStorage(Preferences.saveScreenshotsKey) private var saveScreenshots = true
+    @AppStorage(Preferences.doubleCopyKey) private var doubleCopy = true
+    @AppStorage(Preferences.maxImagesKey) private var maxImages = 30
     @State private var confirmClear = false
 
     var body: some View {
         Form {
+            Section(L("Նկարներ", "Images")) {
+                Toggle(L("Պահել պատճենված նկարները", "Save copied images"), isOn: $saveImages)
+                Toggle(isOn: $saveScreenshots) {
+                    Text(L("Պահել սքրինշոթները", "Save screenshots"))
+                    Text(L("macOS և CleanShot X, ավտոմատ՝ առանց Copy սեղմելու",
+                           "macOS and CleanShot X, automatically without pressing Copy"))
+                }
+                .disabled(!saveImages)
+                Toggle(isOn: $doubleCopy) {
+                    Text(L("Կրկնակի ⌘C Finder-ում", "Double ⌘C in Finder"))
+                    Text(L("Finder-ի ֆայլերը չեն պահվում։ Նկարը պահելու համար արագ երկու անգամ սեղմիր ⌘C։",
+                           "Finder files are ignored. Press ⌘C twice quickly to save an image."))
+                }
+                .disabled(!saveImages)
+                LabeledContent(L("Նկարներ՝ առավելագույնը", "Images, at most")) {
+                    HStack(spacing: 6) {
+                        TextField("", value: $maxImages, format: .number)
+                            .multilineTextAlignment(.trailing)
+                            .frame(width: 60)
+                        Stepper("", value: $maxImages, in: Preferences.maxImagesRange, step: 5)
+                            .labelsHidden()
+                        Text(L("հատ", "images")).foregroundStyle(.secondary)
+                    }
+                }
+                .disabled(!saveImages)
+            }
+
             Section(L("Սահմանափակումներ", "Limits")) {
                 LabeledContent(L("Պահել առավելագույնը", "Keep at most")) {
                     HStack(spacing: 6) {
@@ -244,8 +294,8 @@ struct StorageSettings: View {
 
             Section {
                 HStack {
-                    Text(L("Պատմությունը պահվում է միայն այս Mac-ում։ Գաղտնաբառերի մենեջերներից պատճենվածը չի պահվում։",
-                           "History is stored only on this Mac. Copies from password managers are never saved."))
+                    Text(L("Պատմությունը պահվում է միայն այս Mac-ում։ Գաղտնաբառերի մենեջերներից պատճենվածը չի պահվում։ 10 ՄԲ-ից մեծ նկարները չեն պահվում։",
+                           "History is stored only on this Mac. Copies from password managers are never saved. Images over 10 MB are skipped."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -261,6 +311,11 @@ struct StorageSettings: View {
             store.prune()
         }
         .onChange(of: retentionDays) { _, _ in store.prune() }
+        .onChange(of: maxImages) { _, v in
+            let clamped = min(max(v, Preferences.maxImagesRange.lowerBound), Preferences.maxImagesRange.upperBound)
+            if clamped != v { maxImages = clamped }
+            store.prune()
+        }
         .clearHistoryAlert(isPresented: $confirmClear, count: store.items.count) { store.clear() }
         .id(language)
     }
@@ -284,6 +339,7 @@ struct AboutSettings: View {
             VStack(alignment: .leading, spacing: 6) {
                 tip("1 … 9, 0", L("ընտրել առաջին 10 պատճենները", "pick one of the first 10 clips"))
                 tip("⌥ Option", L("պահած՝ տարրերը ջնջելու համար", "hold to delete items"))
+                tip("⌘C ⌘C", L("Finder-ում՝ նկարը պահել պատմության մեջ", "in Finder: save an image to history"))
                 tip("⌘ ,", L("կարգավորումներ", "settings"))
             }
             .padding(14)

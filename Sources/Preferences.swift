@@ -38,13 +38,22 @@ enum Preferences {
     static let retentionKey = "retentionDays"
     static let languageKey = "language"
     static let ignoredAppsKey = "ignoredApps"
+    static let saveImagesKey = "saveImages"
+    static let saveScreenshotsKey = "saveScreenshots"
+    static let doubleCopyKey = "doubleCopy"
+    static let maxImagesKey = "maxImages"
     static let maxItemsRange = 10...1000
+    static let maxImagesRange = 5...200
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
             maxItemsKey: 100,
             retentionKey: Retention.twoDays.rawValue,
             languageKey: Language.hy.rawValue,
+            saveImagesKey: true,
+            saveScreenshotsKey: true,
+            doubleCopyKey: true,
+            maxImagesKey: 30,
             // Գաղտնաբառեր պահող համակարգային ծրագրեր
             ignoredAppsKey: ["com.apple.keychainaccess", "com.apple.Passwords"],
         ])
@@ -58,6 +67,15 @@ enum Preferences {
     static var retention: Retention {
         Retention(rawValue: UserDefaults.standard.integer(forKey: retentionKey)) ?? .twoDays
     }
+
+    static var maxImages: Int {
+        let v = UserDefaults.standard.integer(forKey: maxImagesKey)
+        return min(max(v, maxImagesRange.lowerBound), maxImagesRange.upperBound)
+    }
+
+    static var saveImages: Bool { UserDefaults.standard.bool(forKey: saveImagesKey) }
+    static var saveScreenshots: Bool { UserDefaults.standard.bool(forKey: saveScreenshotsKey) }
+    static var doubleCopy: Bool { UserDefaults.standard.bool(forKey: doubleCopyKey) }
 
     static var language: Language {
         Language(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .hy

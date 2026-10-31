@@ -7,12 +7,15 @@ final class MenuController: NSObject, NSMenuDelegate {
     private let store: ClipboardStore
     private let monitor: PasteboardMonitor
     private let openSettings: () -> Void
+    let copy: (ClipItem) -> Void
 
     private static let previewLength = 48
 
-    init(store: ClipboardStore, monitor: PasteboardMonitor, openSettings: @escaping () -> Void) {
+    init(store: ClipboardStore, monitor: PasteboardMonitor, copy: @escaping (ClipItem) -> Void,
+         openSettings: @escaping () -> Void) {
         self.store = store
         self.monitor = monitor
+        self.copy = copy
         self.openSettings = openSettings
         super.init()
         menu.delegate = self
@@ -45,19 +48,46 @@ final class MenuController: NSObject, NSMenuDelegate {
     private func makeItems(_ item: ClipItem, index: Int) -> [NSMenuItem] {
         // Առաջին 9-ը՝ 1…9 ստեղներով, 10-րդը՝ 0-ով
         let key = index < 9 ? String(index + 1) : (index == 9 ? "0" : "")
-        let mi = NSMenuItem(title: Self.preview(item.text), action: #selector(pick(_:)), keyEquivalent: key)
+        let title = Self.title(for: item)
+        let mi = NSMenuItem(title: title, action: #selector(pick(_:)), keyEquivalent: key)
         mi.keyEquivalentModifierMask = []
         mi.target = self
         mi.representedObject = item.id
-        mi.toolTip = String(item.text.prefix(1000))
+        if let info = item.image {
+            mi.image = store.thumbnail(for: info).map { Self.fit($0, height: 30) }
+                ?? NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+        } else {
+            mi.toolTip = String(item.text.prefix(1000))
+        }
 
         // Option սեղմած պահելով՝ նույն տեղում «Ջնջել»
-        let del = NSMenuItem(title: L("Ջնջել՝ ", "Delete: ") + Self.preview(item.text), action: #selector(delete(_:)), keyEquivalent: key)
+        let del = NSMenuItem(title: L("Ջնջել՝ ", "Delete: ") + title, action: #selector(delete(_:)), keyEquivalent: key)
         del.keyEquivalentModifierMask = [.option]
         del.isAlternate = true
         del.target = self
         del.representedObject = item.id
         return [mi, del]
+    }
+
+    static func title(for item: ClipItem) -> String {
+        if let img = item.image {
+            let kind = item.source == ScreenshotWatcher.cleanShotID || item.source == ScreenshotWatcher.systemScreenshotID
+                ? L("Սքրինշոթ", "Screenshot") : L("Նկար", "Image")
+            return "\(kind)  \(img.width)×\(img.height)"
+        }
+        return preview(item.text)
+    }
+
+    /// Մենյուի նկարը՝ ֆիքսված բարձրությամբ, համամասնությունը պահած
+    private static func fit(_ image: NSImage, height: CGFloat) -> NSImage {
+        let ratio = image.size.width / max(image.size.height, 1)
+        let size = NSSize(width: min(height * ratio, height * 2.2), height: height)
+        return NSImage(size: size, flipped: false) { rect in
+            let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
+            path.addClip()
+            image.draw(in: rect)
+            return true
+        }
     }
 
     static func preview(_ text: String) -> String {
@@ -72,8 +102,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
     @objc private func pick(_ sender: NSMenuItem) {
         guard let item = item(for: sender) else { return }
-        monitor.write(item.text)
-        store.promote(item)
+        copy(item)
     }
 
     @objc private func delete(_ sender: NSMenuItem) {
