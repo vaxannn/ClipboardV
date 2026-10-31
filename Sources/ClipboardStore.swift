@@ -1,0 +1,118 @@
+import Foundation
+
+struct ClipItem: Codable, Identifiable, Equatable {
+    let id: UUID
+    let text: String
+    var date: Date
+}
+
+/// Պատմության պահոց՝ հիշողության մեջ, սկավառակին գրվում է ուշացումով ու ատոմար
+@MainActor
+final class ClipboardStore {
+    private(set) var items: [ClipItem] = []
+    var onChange: (() -> Void)?
+
+    /// Չափազանց մեծ տեքստերը (օր.՝ ամբողջ log ֆայլ) չենք պահում
+    static let maxTextLength = 200_000
+
+    private let fileURL: URL
+    private let ioQueue = DispatchQueue(label: "ClipboardV.io", qos: .utility)
+    private var pendingSave: DispatchWorkItem?
+
+    init() {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("ClipboardV", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        fileURL = dir.appendingPathComponent("history.json")
+        load()
+        prune()
+    }
+
+    func add(_ text: String) {
+        guard text.utf16.count <= Self.maxTextLength else { return }
+        if let first = items.first, first.text == text { return }
+        items.removeAll { $0.text == text }
+        items.insert(ClipItem(id: UUID(), text: text, date: Date()), at: 0)
+        prune(notify: false)
+        changed()
+    }
+
+    /// Արդեն եղած տարրը բարձրացնում է վերև (երբ օգտատերը ընտրում է այն)
+    func promote(_ item: ClipItem) {
+        guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
+        var moved = items.remove(at: idx)
+        moved.date = Date()
+        items.insert(moved, at: 0)
+        changed()
+    }
+
+    func remove(_ item: ClipItem) {
+        items.removeAll { $0.id == item.id }
+        changed()
+    }
+
+    func clear() {
+        items.removeAll()
+        changed()
+    }
+
+    /// Կիրառում է քանակի ու ժամկետի սահմանափակումները
+    func prune(notify: Bool = true) {
+        let before = items.count
+        if let cutoff = Preferences.retention.cutoff() {
+            items.removeAll { $0.date < cutoff }
+        }
+        let limit = Preferences.maxItems
+        if items.count > limit { items.removeLast(items.count - limit) }
+        if notify && items.count != before { changed() }
+    }
+
+    func flush() {
+        pendingSave?.cancel()
+        let data = encode()
+        ioQueue.sync { Self.write(data, to: fileURL) }
+    }
+
+    // MARK: - Private
+
+    private func changed() {
+        onChange?()
+        scheduleSave()
+    }
+
+    private func scheduleSave() {
+        pendingSave?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            let data = self.encode()
+            let url = self.fileURL
+            self.ioQueue.async { Self.write(data, to: url) }
+        }
+        pendingSave = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
+    private func encode() -> Data? {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .secondsSince1970
+        return try? encoder.encode(items)
+    }
+
+    private nonisolated static func write(_ data: Data?, to url: URL) {
+        guard let data else { return }
+        do {
+            try data.write(to: url, options: [.atomic])
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        } catch {
+            NSLog("ClipboardV: save failed: \(error)")
+        }
+    }
+
+    private func load() {
+        guard let data = try? Data(contentsOf: fileURL) else { return }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        items = (try? decoder.decode([ClipItem].self, from: data)) ?? []
+    }
+}
