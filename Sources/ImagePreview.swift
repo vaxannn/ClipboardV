@@ -9,8 +9,7 @@ import AppKit
 @MainActor
 final class ImagePreview {
     /// Բացվածք էկրանի եզրից և մենյուից (կետերով)
-    private static let margin: CGFloat = 28
-    private static let gap: CGFloat = 28
+    private static let margin: CGFloat = 20
     private static let padding: CGFloat = 6
 
     private let panel: NSPanel
@@ -43,10 +42,10 @@ final class ImagePreview {
         panel.contentView = background
     }
 
-    func show(_ info: ImageInfo, url: URL) {
-        let mouse = NSEvent.mouseLocation
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) ?? NSScreen.main else { return }
-        let layout = Self.layout(for: info, mouse: mouse, screen: screen)
+    /// `row`՝ մենյուի տողի շրջանակը էկրանի կոորդինատներով (մենյուի տեսանելի եզրը և տողի բարձրությունը)
+    func show(_ info: ImageInfo, url: URL, row: NSRect) {
+        guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(row) }) ?? NSScreen.main else { return }
+        let layout = Self.layout(for: info, row: row, screen: screen)
         let scale = screen.backingScaleFactor
         let maxPixels = Int((max(layout.image.width, layout.image.height) * scale).rounded())
         let key = "\(info.file)@\(maxPixels)"
@@ -87,15 +86,18 @@ final class ImagePreview {
         let image: NSSize
     }
 
-    private static func layout(for info: ImageInfo, mouse: NSPoint, screen: NSScreen) -> Layout {
+    private static func layout(for info: ImageInfo, row: NSRect, screen: NSScreen) -> Layout {
         let visible = screen.visibleFrame
-        let menu = menuWindowFrame() ?? NSRect(x: mouse.x, y: mouse.y, width: 0, height: 0)
+        // Տողերը մենյուի եզրից մի քանի կետ ներս են
+        let menuLeft = row.minX - 5
+        let menuRight = row.maxX + 5
 
-        // Ազատ տեղ ձախից և աջից. ընտրում ենք ավելի մեծը (սովորաբար ձախը)
-        let leftWidth = menu.minX - gap - (visible.minX + margin)
-        let rightWidth = visible.maxX - margin - (menu.maxX + gap)
-        let onLeft = leftWidth >= rightWidth
-        let available = NSSize(width: max(onLeft ? leftWidth : rightWidth, 120) - padding * 2,
+        // Ազատ տարածք ձախից և աջից. ընտրում ենք ավելի մեծը (սովորաբար ձախը)
+        let left = (min: visible.minX + margin, max: menuLeft - margin)
+        let right = (min: menuRight + margin, max: visible.maxX - margin)
+        let onLeft = left.max - left.min >= right.max - right.min
+        let area = onLeft ? left : right
+        let available = NSSize(width: max(area.max - area.min, 120) - padding * 2,
                                height: visible.height - margin * 2 - padding * 2)
 
         // Բնական չափը կետերով, ապա փոքրացնում ենք, եթե չի տեղավորվում (երբեք չենք մեծացնում)
@@ -105,10 +107,16 @@ final class ImagePreview {
         let image = NSSize(width: (natural.width * fit).rounded(), height: (natural.height * fit).rounded())
         let size = NSSize(width: image.width + padding * 2, height: image.height + padding * 2)
 
-        // Հորիզոնական՝ մենյուի կողքին։ Մեծ նկարը հասնում է եզրին, ու բացվածքները երկու կողմից հավասար են
-        let x = onLeft ? menu.minX - gap - size.width : menu.maxX + gap
-        // Ուղղահայաց՝ մկնիկի մակարդակին, բայց էկրանի սահմաններում
-        var y = mouse.y - size.height / 2
+        // Մեծ (փոքրացված) նկարը՝ ազատ տարածքի մեջտեղում, որ եզրից ու մենյուից հավասար հեռու լինի։
+        // Իրական չափով նկարը՝ մենյուի կողքին։
+        let x: CGFloat
+        if fit < 1 {
+            x = area.min + (area.max - area.min - size.width) / 2
+        } else {
+            x = onLeft ? area.max - size.width : area.min
+        }
+        // Ուղղահայաց՝ տողի մակարդակին, բայց էկրանի սահմաններում
+        var y = row.midY - size.height / 2
         y = min(max(y, visible.minY + margin), visible.maxY - margin - size.height)
 
         return Layout(panel: NSRect(x: x.rounded(), y: y.rounded(), width: size.width, height: size.height), image: image)
@@ -119,22 +127,5 @@ final class ImagePreview {
         imageView.frame = NSRect(x: Self.padding, y: Self.padding, width: layout.image.width, height: layout.image.height)
         panel.setFrame(layout.panel, display: true)
         panel.orderFront(nil)
-    }
-
-    /// Բաց մենյուի պատուհանի շրջանակը (մեր պրոցեսի popup-menu մակարդակի պատուհանը)
-    private static func menuWindowFrame() -> NSRect? {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return nil }
-        let pid = Int(ProcessInfo.processInfo.processIdentifier)
-        let level = Int(CGWindowLevelForKey(.popUpMenuWindow))
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
-        let frames: [NSRect] = list.compactMap { w in
-            guard w[kCGWindowOwnerPID as String] as? Int == pid,
-                  w[kCGWindowLayer as String] as? Int == level,
-                  let b = w[kCGWindowBounds as String] as? [String: CGFloat],
-                  let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
-                  height > 40 else { return nil }
-            return NSRect(x: x, y: primaryHeight - y - height, width: width, height: height)
-        }
-        return frames.max { $0.height < $1.height }
     }
 }

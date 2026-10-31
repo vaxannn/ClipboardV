@@ -87,11 +87,13 @@ final class MenuController: NSObject, NSMenuDelegate {
     }
 
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
-        guard let item, let clip = self.item(for: item), let info = clip.image else {
+        guard let item, let clip = self.item(for: item), let info = clip.image,
+              let view = item.view, let window = view.window else {
             preview.hide()
             return
         }
-        preview.show(info, url: store.imageURL(info))
+        let row = window.convertToScreen(view.convert(view.bounds, to: nil))
+        preview.show(info, url: store.imageURL(info), row: row)
     }
 
     func menuDidClose(_ menu: NSMenu) {
