@@ -40,14 +40,19 @@ enum ImageProcessing {
     }
 
     static func thumbnail(of url: URL) -> Data? {
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        downsampled(url, maxPixels: thumbnailPixels).flatMap(encodePNG)
+    }
+
+    /// ImageIO-ն կարդում է միայն այնքան, որքան պետք է փոքր տարբերակի համար՝ ամբողջ նկարը հիշողություն չի բեռնում
+    static func downsampled(_ url: URL, maxPixels: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
         let opts: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailPixels,
+            kCGImageSourceThumbnailMaxPixelSize: maxPixels,
             kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
         ]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
-        return encodePNG(cg)
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 
     static func isImageFile(_ url: URL) -> Bool {

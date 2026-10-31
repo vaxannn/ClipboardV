@@ -39,7 +39,7 @@ final class ClipboardStore: ObservableObject {
     }
 
     /// Նկարը պատրաստվում ու գրվում է ֆոնում, հետո ավելանում ցուցակին
-    func addImage(_ raw: Data, source: String?, completion: ((Bool) -> Void)? = nil) {
+    func addImage(_ raw: Data, source: String?, name: String? = nil, completion: ((Bool) -> Void)? = nil) {
         guard Preferences.saveImages else { completion?(false); return }
         let dir = imagesDir
         ioQueue.async {
@@ -47,14 +47,17 @@ final class ClipboardStore: ObservableObject {
                 DispatchQueue.main.async { completion?(false) }
                 return
             }
-            let name = UUID().uuidString
-            let file = "\(name).\(p.ext)"
+            let fileID = UUID().uuidString
+            let file = "\(fileID).\(p.ext)"
             let url = dir.appendingPathComponent(file)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     // Նույն նկարն արդեն կա → միայն վերև ենք բարձրացնում
                     if let existing = self.items.first(where: { $0.image?.hash == p.hash }) {
-                        self.promote(existing)
+                        if existing.image?.name == nil, let name, let i = self.items.firstIndex(of: existing) {
+                            self.items[i].image?.name = name
+                        }
+                        self.promote(self.items.first { $0.id == existing.id } ?? existing)
                         completion?(true)
                         return
                     }
@@ -71,7 +74,7 @@ final class ClipboardStore: ObservableObject {
                             try p.data.write(to: url, options: .atomic)
                             try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
                             if let thumb = ImageProcessing.thumbnail(of: url) {
-                                try? thumb.write(to: dir.appendingPathComponent("\(name).thumb.png"))
+                                try? thumb.write(to: dir.appendingPathComponent("\(fileID).thumb.png"))
                             }
                         } catch {
                             DispatchQueue.main.async { completion?(false) }
@@ -79,7 +82,7 @@ final class ClipboardStore: ObservableObject {
                         }
                         DispatchQueue.main.async {
                             MainActor.assumeIsolated {
-                                let info = ImageInfo(file: file, width: p.width, height: p.height, hash: p.hash)
+                                let info = ImageInfo(file: file, width: p.width, height: p.height, hash: p.hash, name: name)
                                 self.items.insert(ClipItem(id: UUID(), text: "", date: Date(), source: source, image: info), at: 0)
                                 self.prune(notify: false)
                                 self.changed()
@@ -134,15 +137,8 @@ final class ClipboardStore: ObservableObject {
         if let cutoff = Preferences.retention.cutoff() {
             kept.removeAll { $0.date < cutoff }
         }
-        let limit = Preferences.maxItems
+        let limit = Preferences.historyLimit
         if kept.count > limit { kept.removeLast(kept.count - limit) }
-        // Նկարներն ունեն իրենց առանձին սահմանը
-        var images = 0
-        kept.removeAll { item in
-            guard item.isImage else { return false }
-            images += 1
-            return images > Preferences.maxImages
-        }
         guard kept.count != items.count else { return }
         let keptIDs = Set(kept.map(\.id))
         deleteFiles(items.filter { !keptIDs.contains($0.id) })

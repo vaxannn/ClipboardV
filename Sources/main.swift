@@ -50,8 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         switch captured {
         case .text(let text):
             store.add(text, source: source)
-        case .image(let data):
-            store.addImage(data, source: source)
+        case .image(let data, let name):
+            store.addImage(data, source: source, name: name)
         case .doubleCopiedFiles(let urls):
             let images = urls.filter(ImageProcessing.isImageFile)
             guard !images.isEmpty else { return }
@@ -60,7 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let data = try? Data(contentsOf: url), data.count <= ImageProcessing.maxBytes else { return }
                     DispatchQueue.main.async {
                         MainActor.assumeIsolated {
-                            self?.store.addImage(data, source: source) { ok in if ok { self?.flashIcon() } }
+                            self?.store.addImage(data, source: source, name: ImageInfo.displayName(from: url)) { ok in
+                                if ok { self?.flashIcon() }
+                            }
                         }
                     }
                 }
@@ -73,7 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.global(qos: .utility).async { [weak self] in
             guard let data = try? Data(contentsOf: shot.url) else { return }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.store.addImage(data, source: shot.source) }
+                MainActor.assumeIsolated {
+                    self?.store.addImage(data, source: shot.source, name: ImageInfo.displayName(from: shot.url))
+                }
             }
         }
     }

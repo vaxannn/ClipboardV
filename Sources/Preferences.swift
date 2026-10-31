@@ -34,43 +34,43 @@ enum Retention: Int, CaseIterable, Identifiable {
 }
 
 enum Preferences {
-    static let maxItemsKey = "maxItems"
+    static let historyLimitKey = "historyLimit"
+    static let menuLimitKey = "menuLimit"
     static let retentionKey = "retentionDays"
     static let languageKey = "language"
     static let ignoredAppsKey = "ignoredApps"
     static let saveImagesKey = "saveImages"
     static let saveScreenshotsKey = "saveScreenshots"
     static let doubleCopyKey = "doubleCopy"
-    static let maxImagesKey = "maxImages"
-    static let maxItemsRange = 10...1000
-    static let maxImagesRange = 5...200
+    static let historyLimitRange = 50...5000
+    static let menuLimitRange = 10...500
 
     static func registerDefaults() {
         UserDefaults.standard.register(defaults: [
-            maxItemsKey: 100,
+            historyLimitKey: 500,
+            menuLimitKey: 100,
             retentionKey: Retention.twoDays.rawValue,
             languageKey: Language.hy.rawValue,
             saveImagesKey: true,
             saveScreenshotsKey: true,
             doubleCopyKey: true,
-            maxImagesKey: 30,
             // Գաղտնաբառեր պահող համակարգային ծրագրեր
             ignoredAppsKey: ["com.apple.keychainaccess", "com.apple.Passwords"],
         ])
     }
 
-    static var maxItems: Int {
-        let v = UserDefaults.standard.integer(forKey: maxItemsKey)
-        return min(max(v, maxItemsRange.lowerBound), maxItemsRange.upperBound)
+    /// Որքան է պահվում պատմության մեջ
+    static var historyLimit: Int {
+        UserDefaults.standard.integer(forKey: historyLimitKey).clamped(to: historyLimitRange)
+    }
+
+    /// Որքան է երևում մենյու բարի ցուցակում
+    static var menuLimit: Int {
+        UserDefaults.standard.integer(forKey: menuLimitKey).clamped(to: menuLimitRange)
     }
 
     static var retention: Retention {
         Retention(rawValue: UserDefaults.standard.integer(forKey: retentionKey)) ?? .twoDays
-    }
-
-    static var maxImages: Int {
-        let v = UserDefaults.standard.integer(forKey: maxImagesKey)
-        return min(max(v, maxImagesRange.lowerBound), maxImagesRange.upperBound)
     }
 
     static var saveImages: Bool { UserDefaults.standard.bool(forKey: saveImagesKey) }
@@ -85,4 +85,8 @@ enum Preferences {
         get { UserDefaults.standard.stringArray(forKey: ignoredAppsKey) ?? [] }
         set { UserDefaults.standard.set(newValue, forKey: ignoredAppsKey) }
     }
+}
+
+extension Int {
+    func clamped(to range: ClosedRange<Int>) -> Int { Swift.min(Swift.max(self, range.lowerBound), range.upperBound) }
 }

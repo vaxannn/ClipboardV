@@ -8,6 +8,7 @@ final class MenuController: NSObject, NSMenuDelegate {
     private let monitor: PasteboardMonitor
     private let openSettings: () -> Void
     let copy: (ClipItem) -> Void
+    private let preview = ImagePreview()
 
     private static let previewLength = 48
 
@@ -31,7 +32,7 @@ final class MenuController: NSObject, NSMenuDelegate {
             empty.isEnabled = false
             menu.addItem(empty)
         } else {
-            for (index, item) in store.items.enumerated() {
+            for (index, item) in store.items.prefix(Preferences.menuLimit).enumerated() {
                 makeItems(item, index: index).forEach(menu.addItem)
             }
         }
@@ -54,8 +55,9 @@ final class MenuController: NSObject, NSMenuDelegate {
         mi.target = self
         mi.representedObject = item.id
         if let info = item.image {
-            mi.image = store.thumbnail(for: info).map { Self.fit($0, height: 30) }
-                ?? NSImage(systemSymbolName: "photo", accessibilityDescription: nil)
+            let view = ImageMenuItemView(icon: store.thumbnail(for: info), title: title, key: key)
+            view.frame.size = view.intrinsicContentSize
+            mi.view = view
         } else {
             mi.toolTip = String(item.text.prefix(1000))
         }
@@ -71,6 +73,7 @@ final class MenuController: NSObject, NSMenuDelegate {
 
     static func title(for item: ClipItem) -> String {
         if let img = item.image {
+            if let name = img.name, !name.isEmpty { return preview(name) }
             let kind = item.source == ScreenshotWatcher.cleanShotID || item.source == ScreenshotWatcher.systemScreenshotID
                 ? L("Սքրինշոթ", "Screenshot") : L("Նկար", "Image")
             return "\(kind)  \(img.width)×\(img.height)"
@@ -78,21 +81,21 @@ final class MenuController: NSObject, NSMenuDelegate {
         return preview(item.text)
     }
 
-    /// Մենյուի նկարը՝ ֆիքսված բարձրությամբ, համամասնությունը պահած
-    private static func fit(_ image: NSImage, height: CGFloat) -> NSImage {
-        let ratio = image.size.width / max(image.size.height, 1)
-        let size = NSSize(width: min(height * ratio, height * 2.2), height: height)
-        return NSImage(size: size, flipped: false) { rect in
-            let path = NSBezierPath(roundedRect: rect, xRadius: 4, yRadius: 4)
-            path.addClip()
-            image.draw(in: rect)
-            return true
-        }
-    }
-
     static func preview(_ text: String) -> String {
         let collapsed = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return collapsed.count > previewLength ? String(collapsed.prefix(previewLength)) + "…" : collapsed
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        guard let item, let clip = self.item(for: item), let info = clip.image else {
+            preview.hide()
+            return
+        }
+        preview.show(info, url: store.imageURL(info))
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        preview.reset()
     }
 
     private func item(for sender: NSMenuItem) -> ClipItem? {

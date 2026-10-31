@@ -237,12 +237,12 @@ struct IgnoredAppsSettings: View {
 struct StorageSettings: View {
     @ObservedObject var store: ClipboardStore
     @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
-    @AppStorage(Preferences.maxItemsKey) private var maxItems = 100
+    @AppStorage(Preferences.historyLimitKey) private var historyLimit = 500
+    @AppStorage(Preferences.menuLimitKey) private var menuLimit = 100
     @AppStorage(Preferences.retentionKey) private var retentionDays = Retention.twoDays.rawValue
     @AppStorage(Preferences.saveImagesKey) private var saveImages = true
     @AppStorage(Preferences.saveScreenshotsKey) private var saveScreenshots = true
     @AppStorage(Preferences.doubleCopyKey) private var doubleCopy = true
-    @AppStorage(Preferences.maxImagesKey) private var maxImages = 30
     @State private var confirmClear = false
 
     var body: some View {
@@ -251,8 +251,8 @@ struct StorageSettings: View {
                 Toggle(L("Պահել պատճենված նկարները", "Save copied images"), isOn: $saveImages)
                 Toggle(isOn: $saveScreenshots) {
                     Text(L("Պահել սքրինշոթները", "Save screenshots"))
-                    Text(L("macOS և CleanShot X, ավտոմատ՝ առանց Copy սեղմելու",
-                           "macOS and CleanShot X, automatically without pressing Copy"))
+                    Text(L("macOS և CleanShot X, ավտոմատ՝ առանց Copy սեղմելու։ Պահվում են նույն ժամկետով, ինչ տեքստերը։",
+                           "macOS and CleanShot X, automatically without pressing Copy. Kept for the same period as text."))
                 }
                 .disabled(!saveImages)
                 Toggle(isOn: $doubleCopy) {
@@ -261,30 +261,11 @@ struct StorageSettings: View {
                            "Finder files are ignored. Press ⌘C twice quickly to save an image."))
                 }
                 .disabled(!saveImages)
-                LabeledContent(L("Նկարներ՝ առավելագույնը", "Images, at most")) {
-                    HStack(spacing: 6) {
-                        TextField("", value: $maxImages, format: .number)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 60)
-                        Stepper("", value: $maxImages, in: Preferences.maxImagesRange, step: 5)
-                            .labelsHidden()
-                        Text(L("հատ", "images")).foregroundStyle(.secondary)
-                    }
-                }
-                .disabled(!saveImages)
             }
 
             Section(L("Սահմանափակումներ", "Limits")) {
-                LabeledContent(L("Պահել առավելագույնը", "Keep at most")) {
-                    HStack(spacing: 6) {
-                        TextField("", value: $maxItems, format: .number)
-                            .multilineTextAlignment(.trailing)
-                            .frame(width: 60)
-                        Stepper("", value: $maxItems, in: Preferences.maxItemsRange, step: 10)
-                            .labelsHidden()
-                        Text(L("հատ", "clips")).foregroundStyle(.secondary)
-                    }
-                }
+                numberRow(L("Մենյուում ցույց տալ", "Show in menu"), value: $menuLimit, step: 10)
+                numberRow(L("Պատմության մեջ պահել", "Keep in history"), value: $historyLimit, step: 50)
                 Picker(L("Պահել վերջին", "Keep for"), selection: $retentionDays) {
                     ForEach(Retention.allCases) { Text($0.title).tag($0.rawValue) }
                 }
@@ -305,19 +286,31 @@ struct StorageSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: maxItems) { _, v in
-            let clamped = min(max(v, Preferences.maxItemsRange.lowerBound), Preferences.maxItemsRange.upperBound)
-            if clamped != v { maxItems = clamped }
+        .onChange(of: historyLimit) { _, v in
+            let clamped = v.clamped(to: Preferences.historyLimitRange)
+            if clamped != v { historyLimit = clamped }
             store.prune()
+        }
+        .onChange(of: menuLimit) { _, v in
+            let clamped = v.clamped(to: Preferences.menuLimitRange)
+            if clamped != v { menuLimit = clamped }
         }
         .onChange(of: retentionDays) { _, _ in store.prune() }
-        .onChange(of: maxImages) { _, v in
-            let clamped = min(max(v, Preferences.maxImagesRange.lowerBound), Preferences.maxImagesRange.upperBound)
-            if clamped != v { maxImages = clamped }
-            store.prune()
-        }
+
         .clearHistoryAlert(isPresented: $confirmClear, count: store.items.count) { store.clear() }
         .id(language)
+    }
+
+    private func numberRow(_ title: String, value: Binding<Int>, step: Int) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                TextField("", value: value, format: .number)
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 60)
+                Stepper("", value: value, step: step).labelsHidden()
+                Text(L("հատ", "clips")).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

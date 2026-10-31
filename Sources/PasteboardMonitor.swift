@@ -6,7 +6,7 @@ import AppKit
 final class PasteboardMonitor {
     enum Captured {
         case text(String)
-        case image(Data)
+        case image(Data, name: String?)
         /// Finder-ում արագ երկու անգամ ⌘C նույն ֆայլերի վրա
         case doubleCopiedFiles([URL])
     }
@@ -91,7 +91,8 @@ final class PasteboardMonitor {
            !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             onCapture(.text(text), source)
         } else if hasImage, let data = pasteboard.data(forType: .png) ?? pasteboard.data(forType: .tiff) {
-            onCapture(.image(data), source)
+            // CleanShot-ի պես ծրագրերը նկարի հետ դնում են նաև ֆայլի հղումը՝ անունը վերցնում ենք այնտեղից
+            onCapture(.image(data, name: files.first.map(ImageInfo.displayName)), source)
         }
     }
 
