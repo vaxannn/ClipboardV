@@ -16,6 +16,8 @@ final class ImagePreview {
     private let imageView = NSImageView()
     private let cache = NSCache<NSString, NSImage>()
     private var currentKey: String?
+    /// Ցուցադրվող չափերը՝ ֆայլից մեկ անգամ կարդացած
+    private var sizes: [String: (width: Int, height: Int)] = [:]
 
     init() {
         cache.totalCostLimit = 64 * 1024 * 1024
@@ -44,8 +46,27 @@ final class ImagePreview {
 
     /// `row`՝ մենյուի տողի շրջանակը էկրանի կոորդինատներով (մենյուի տեսանելի եզրը և տողի բարձրությունը)
     func show(_ info: ImageInfo, url: URL, row: NSRect) {
+        currentKey = info.file
+        if let size = sizes[info.file] {
+            show(info, size: size, url: url, row: row)
+            return
+        }
+        // Պահված չափերը կարող են պտույտը հաշվի առած չլինել (հին տարրեր)՝ ճշտում ենք ֆայլից
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let size = ImageProcessing.displaySize(of: url) ?? (info.width, info.height)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.sizes[info.file] = size
+                    if self.currentKey == info.file { self.show(info, size: size, url: url, row: row) }
+                }
+            }
+        }
+    }
+
+    private func show(_ info: ImageInfo, size: (width: Int, height: Int), url: URL, row: NSRect) {
         guard let screen = NSScreen.screens.first(where: { $0.frame.intersects(row) }) ?? NSScreen.main else { return }
-        let layout = Self.layout(for: info, row: row, screen: screen)
+        let layout = Self.layout(width: size.width, height: size.height, row: row, screen: screen)
         let scale = screen.backingScaleFactor
         let maxPixels = Int((max(layout.image.width, layout.image.height) * scale).rounded())
         let key = "\(info.file)@\(maxPixels)"
@@ -77,6 +98,7 @@ final class ImagePreview {
     func reset() {
         hide()
         cache.removeAllObjects()
+        sizes.removeAll()
     }
 
     // MARK: - Դասավորություն
@@ -86,7 +108,7 @@ final class ImagePreview {
         let image: NSSize
     }
 
-    private static func layout(for info: ImageInfo, row: NSRect, screen: NSScreen) -> Layout {
+    private static func layout(width: Int, height: Int, row: NSRect, screen: NSScreen) -> Layout {
         let visible = screen.visibleFrame
         // Տողերը մենյուի եզրից մի քանի կետ ներս են
         let menuLeft = row.minX - 5
@@ -102,7 +124,7 @@ final class ImagePreview {
 
         // Բնական չափը կետերով, ապա փոքրացնում ենք, եթե չի տեղավորվում (երբեք չենք մեծացնում)
         let scale = screen.backingScaleFactor
-        let natural = NSSize(width: CGFloat(info.width) / scale, height: CGFloat(info.height) / scale)
+        let natural = NSSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         let fit = min(available.width / natural.width, available.height / natural.height, 1)
         let image = NSSize(width: (natural.width * fit).rounded(), height: (natural.height * fit).rounded())
         let size = NSSize(width: image.width + padding * 2, height: image.height + padding * 2)

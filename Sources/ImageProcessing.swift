@@ -22,8 +22,9 @@ enum ImageProcessing {
         guard let src = CGImageSourceCreateWithData(raw as CFData, nil),
               let type = CGImageSourceGetType(src) as String?,
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-              let w = props[kCGImagePropertyPixelWidth] as? Int,
-              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+              let rawW = props[kCGImagePropertyPixelWidth] as? Int,
+              let rawH = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        let (w, h) = orient(rawW, rawH, props)
 
         var data = raw
         var ext = "png"
@@ -53,6 +54,21 @@ enum ImageProcessing {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
+    /// Ցուցադրվող չափը (EXIF պտույտը հաշվի առած)՝ առանց նկարը բացելու
+    static func displaySize(of url: URL) -> (width: Int, height: Int)? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int,
+              let h = props[kCGImagePropertyPixelHeight] as? Int else { return nil }
+        return orient(w, h, props)
+    }
+
+    /// iPhone-ի լուսանկարները պահվում են հորիզոնական + «պտտել 90°» նշումով (EXIF 5…8)
+    private static func orient(_ w: Int, _ h: Int, _ props: [CFString: Any]) -> (Int, Int) {
+        let o = props[kCGImagePropertyOrientation] as? Int ?? 1
+        return (5...8).contains(o) ? (h, w) : (w, h)
     }
 
     static func isImageFile(_ url: URL) -> Bool {
