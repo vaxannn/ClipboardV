@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // MARK: - Ընդհանուր
 
 struct GeneralSettings: View {
-    @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.languageKey) private var language = Language.en.rawValue
     @AppStorage(Preferences.themeKey) private var theme = Theme.standard.rawValue
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
@@ -40,7 +40,7 @@ struct HistorySettings: View {
     @ObservedObject var store: ClipboardStore
     let copy: (ClipItem) -> Void
 
-    @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.languageKey) private var language = Language.en.rawValue
     @State private var query = ""
     @State private var selection = Set<UUID>()
     @State private var confirmClear = false
@@ -185,7 +185,7 @@ private struct HistoryRow: View {
 // MARK: - Անտեսվող ծրագրեր
 
 struct IgnoredAppsSettings: View {
-    @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.languageKey) private var language = Language.en.rawValue
     @State private var apps = Preferences.ignoredApps
     @State private var selection: String?
 
@@ -255,7 +255,7 @@ struct IgnoredAppsSettings: View {
 
 struct StorageSettings: View {
     @ObservedObject var store: ClipboardStore
-    @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.languageKey) private var language = Language.en.rawValue
     @AppStorage(Preferences.historyLimitKey) private var historyLimit = 500
     @AppStorage(Preferences.menuLimitKey) private var menuLimit = 100
     @AppStorage(Preferences.retentionKey) private var retentionDays = Retention.twoDays.rawValue
@@ -337,7 +337,7 @@ struct StorageSettings: View {
 // MARK: - Մասին
 
 struct AboutSettings: View {
-    @AppStorage(Preferences.languageKey) private var language = Language.hy.rawValue
+    @AppStorage(Preferences.languageKey) private var language = Language.en.rawValue
     private let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
 
     var body: some View {

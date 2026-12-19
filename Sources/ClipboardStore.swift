@@ -18,8 +18,13 @@ final class ClipboardStore: ObservableObject {
     private var pendingSave: DispatchWorkItem?
 
     init() {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("ClipboardV", isDirectory: true)
+        let dir: URL
+        if let i = CommandLine.arguments.firstIndex(of: "--data-dir"), CommandLine.arguments.count > i + 1 {
+            dir = URL(fileURLWithPath: CommandLine.arguments[i + 1], isDirectory: true)
+        } else {
+            dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent("ClipboardV", isDirectory: true)
+        }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
                                                  attributes: [.posixPermissions: 0o700])
         fileURL = dir.appendingPathComponent("history.json")

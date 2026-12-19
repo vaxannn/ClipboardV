@@ -7,7 +7,7 @@ enum Theme: String, CaseIterable, Identifiable {
 }
 
 enum Language: String, CaseIterable, Identifiable {
-    case hy, en
+    case en, hy
     var id: String { rawValue }
     var title: String { self == .hy ? "Հայերեն" : "English" }
 }
@@ -57,7 +57,7 @@ enum Preferences {
             historyLimitKey: 500,
             menuLimitKey: 100,
             retentionKey: Retention.twoDays.rawValue,
-            languageKey: Language.hy.rawValue,
+            languageKey: Language.en.rawValue,
             themeKey: Theme.standard.rawValue,
             saveImagesKey: true,
             saveScreenshotsKey: true,
@@ -89,7 +89,7 @@ enum Preferences {
     }
 
     static var language: Language {
-        Language(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .hy
+        Language(rawValue: UserDefaults.standard.string(forKey: languageKey) ?? "") ?? .en
     }
 
     static var ignoredApps: [String] {
